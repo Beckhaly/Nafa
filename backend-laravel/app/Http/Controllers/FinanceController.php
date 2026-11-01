@@ -208,15 +208,30 @@ class FinanceController extends Controller
                 'categories_depenses.libelle AS categorie_libelle',
                 'annulateur.name AS annule_par_nom'
             )
-            ->where('caisse_mouvements.exercice', $exercice);
+            ->where('caisse_mouvements.exercice', $exercice)
+            ->orderBy('caisse_mouvements.created_at')
+            ->orderBy('caisse_mouvements.id');
 
-        if ($request->filled('type')) {
-            $query->where('caisse_mouvements.type', $request->type);
+        $mouvements = $query->get();
+
+        // solde_apres stocké = photo prise à l'insertion : il n'intègre pas les annulations
+        // ultérieures. On le recalcule en cumulant les seuls mouvements non annulés, sur
+        // tout l'exercice (avant le filtre par type), en partant du solde d'ouverture
+        // implicite pour que le dernier solde corresponde à celui de la caisse.
+        $net = fn ($m) => $m->annule ? 0.0 : ($m->type === 'credit' ? (float) $m->montant : -(float) $m->montant);
+        $soldeCaisse = (float) (DB::table('caisse')->where('exercice', $exercice)->value('solde') ?? 0);
+        $solde = $soldeCaisse - $mouvements->sum($net);
+
+        foreach ($mouvements as $m) {
+            $solde += $net($m);
+            $m->solde_apres = number_format($solde, 2, '.', '');
         }
 
-        return response()->json(
-            $query->orderByDesc('caisse_mouvements.created_at')->get()
-        );
+        if ($request->filled('type')) {
+            $mouvements = $mouvements->where('type', $request->type);
+        }
+
+        return response()->json($mouvements->reverse()->values());
     }
 
     public function annulerPaiement(AnnulerPaiementRequest $request, int $id)

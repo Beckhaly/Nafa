@@ -52,6 +52,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get  ('cotisations-exceptionnelles',           [FinanceController::class, 'indexCex']);
     Route::post ('cotisations-exceptionnelles',           [FinanceController::class, 'createCex']);
     Route::post ('cotisations-exceptionnelles/{id}/pay',  [FinanceController::class, 'payCex']);
+    Route::put  ('cotisations-exceptionnelles/beneficiaire', [FinanceController::class, 'setBeneficiaireCex'])
+        ->middleware('tresorier');
 
     // -------------------------------------------------------------------------
     // Dons & Dépenses

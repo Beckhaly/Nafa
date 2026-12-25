@@ -69,11 +69,12 @@ class FinanceController extends Controller
         $d = $request->validated();
 
         DB::statement(
-            'CALL sp_create_cotisation_exceptionnelle(?,?,?,?,?,?,?,@nb,@msg)',
+            'CALL sp_create_cotisation_exceptionnelle(?,?,?,?,?,?,?,?,@nb,@msg)',
             [
                 $d['member_id']     ?? null,
                 $d['event_id']      ?? null,
                 $d['annonce_id']    ?? null,
+                $d['beneficiaire_id'] ?? null,
                 $d['libelle'],
                 $d['montant_du'],
                 $d['date_echeance'] ?? null,
@@ -87,6 +88,60 @@ class FinanceController extends Controller
             'nb_crees' => (int) $out->nb_crees,
             'message'  => $out->message,
         ], 201);
+    }
+
+    /**
+     * Désigne (ou retire) le bénéficiaire d'un appel de fonds existant, identifié par son
+     * événement ou son annonce. La ligne de cotisation du bénéficiaire est supprimée,
+     * sauf s'il a déjà versé quelque chose : il faut alors annuler ses paiements d'abord.
+     */
+    public function setBeneficiaireCex(Request $request)
+    {
+        $d = $request->validate([
+            'source_type'     => 'required|in:event,annonce',
+            'source_id'       => 'required|integer',
+            'beneficiaire_id' => 'nullable|integer|exists:members,id',
+        ]);
+        $colonne = $d['source_type'] === 'event' ? 'event_id' : 'annonce_id';
+        $beneficiaireId = $d['beneficiaire_id'] ?? null;
+
+        return DB::transaction(function () use ($request, $d, $colonne, $beneficiaireId) {
+            $lignes = DB::table('cotisations_exceptionnelles')
+                ->where($colonne, $d['source_id'])
+                ->lockForUpdate()
+                ->get();
+
+            if ($lignes->isEmpty()) {
+                return response()->json(['message' => 'Appel de fonds introuvable.'], 404);
+            }
+
+            $aRetirer = $beneficiaireId ? $lignes->where('member_id', $beneficiaireId) : collect();
+            if ($aRetirer->sum(fn ($l) => (float) $l->montant_paye) > 0) {
+                return response()->json([
+                    'message' => 'Ce membre a déjà versé une partie de cette cotisation : annulez ses paiements avant de le désigner comme bénéficiaire.',
+                ], 422);
+            }
+
+            DB::table('cotisations_exceptionnelles')->whereIn('id', $aRetirer->pluck('id'))->delete();
+            DB::table('cotisations_exceptionnelles')
+                ->where($colonne, $d['source_id'])
+                ->update(['beneficiaire_id' => $beneficiaireId]);
+
+            DB::table('audit_log')->insert([
+                'action'     => 'BENEFICIAIRE_COTISATION_EXCEPTIONNELLE',
+                'table_name' => 'cotisations_exceptionnelles',
+                'record_id'  => null,
+                'montant'    => $aRetirer->sum(fn ($l) => (float) $l->montant_du),
+                'user_id'    => $request->user()->id,
+                'details'    => json_encode([
+                    $colonne          => $d['source_id'],
+                    'beneficiaire_id' => $beneficiaireId,
+                    'lignes_retirees' => $aRetirer->pluck('id')->values(),
+                ]),
+            ]);
+
+            return response()->json(['lignes_retirees' => $aRetirer->count()]);
+        });
     }
 
     public function payCex(PayCotisationExceptionnelleRequest $request, int $id)

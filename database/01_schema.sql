@@ -417,6 +417,11 @@ CREATE TABLE IF NOT EXISTS cotisations_exceptionnelles (
     CONSTRAINT chk_cex_montant_paye  CHECK (montant_paye >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Bénéficiaire de l'appel de fonds (ex : membre endeuillé) : exclu des cotisants.
+-- Même valeur sur toutes les lignes d'un appel.
+ALTER TABLE cotisations_exceptionnelles ADD COLUMN beneficiaire_id BIGINT UNSIGNED NULL COMMENT 'Membre bénéficiaire, exclu des cotisants' AFTER annonce_id;
+ALTER TABLE cotisations_exceptionnelles ADD CONSTRAINT fk_cex_beneficiaire FOREIGN KEY (beneficiaire_id) REFERENCES members(id) ON DELETE SET NULL;
+
 
 -- =============================================================================
 -- COUCHE PRÊTS
@@ -950,6 +955,7 @@ GROUP BY m.id, m.matricule, m.nom, m.prenom, m.alias, rm.libelle, c.annee;
 CREATE OR REPLACE VIEW v_cotisations_exceptionnelles_status AS
 SELECT
     cex.id,
+    cex.member_id,
     m.matricule, m.nom, m.prenom, m.alias,
     CONCAT(m.nom, ' ', m.prenom, IFNULL(CONCAT(' (', m.alias, ')'), '')) AS nom_complet,
     cex.libelle,
@@ -960,9 +966,12 @@ SELECT
     cex.montant_du, cex.montant_paye,
     cex.montant_du - cex.montant_paye                        AS solde_restant,
     cex.statut, cex.date_echeance, cex.date_paiement,
-    cex.reference_recu
+    cex.reference_recu,
+    cex.beneficiaire_id,
+    CONCAT(b.nom, ' ', b.prenom, IFNULL(CONCAT(' (', b.alias, ')'), '')) AS beneficiaire_nom
 FROM cotisations_exceptionnelles cex
 JOIN members m          ON m.id  = cex.member_id
+LEFT JOIN members b     ON b.id  = cex.beneficiaire_id
 LEFT JOIN events e      ON e.id  = cex.event_id
 LEFT JOIN annonces a    ON a.id  = cex.annonce_id;
 

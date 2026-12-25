@@ -5,6 +5,7 @@ import dayjs from 'dayjs'
 import 'dayjs/locale/fr'
 import api from '../api/client'
 import { useSettings } from '../context/SettingsContext'
+import { useAuth } from '../context/AuthContext'
 import Spinner from '../components/Spinner'
 import Modal from '../components/Modal'
 import PaymentModal from '../components/PaymentModal'
@@ -486,6 +487,9 @@ function ExceptionnelTab() {
                         <p className="text-xs text-gray-400 mt-0.5">
                           {cotisations.length} cotisation(s) · {cotisations.filter((c) => c.statut === 'paid').length} payée(s)
                         </p>
+                        {cotisations[0]?.beneficiaire_nom && (
+                          <p className="text-xs text-indigo-600 mt-0.5">Bénéficiaire : {cotisations[0].beneficiaire_nom}</p>
+                        )}
                       </div>
                     </div>
 
@@ -567,7 +571,14 @@ function ExceptionnelTab() {
             : items.filter((c) => !c.event_id && !c.annonce_id)
         return (
           <Modal title={detailCotisations[0]?.libelle || 'Détail appel de fonds'} onClose={() => setDetail(null)} size="lg">
-            <EventCexDetail cotisations={detailCotisations} onPay={(item) => { setDetail(null); setModal({ mode: 'pay', item }) }} onClose={() => setDetail(null)} reload={reload} />
+            <EventCexDetail
+              cotisations={detailCotisations}
+              source={detail.eventId ? { type: 'event', id: detail.eventId } : detail.annonceId ? { type: 'annonce', id: detail.annonceId } : null}
+              members={members}
+              onPay={(item) => { setDetail(null); setModal({ mode: 'pay', item }) }}
+              onClose={() => setDetail(null)}
+              reload={reload}
+            />
           </Modal>
         )
       })()}
@@ -672,6 +683,7 @@ function CreateCexForm({ members, events, annonces, onSave, onClose }) {
   const [form, setForm] = useState({
     libelle: '', date_echeance: '',
     source_type: 'event', event_id: '', annonce_id: '', destinataire: 'all', member_id: '',
+    beneficiaire_id: '',
   })
   const [montant, setMontant] = useState(String(montantRef))
   // Une fois le montant saisi à la main, on ne l'écrase plus par un budget ou le défaut
@@ -699,6 +711,10 @@ function CreateCexForm({ members, events, annonces, onSave, onClose }) {
     if (k === 'annonce_id' && value) {
       const selectedAnnonce = annonces.find((a) => a.id === Number(value))
       appliquerMontantAuto(selectedAnnonce?.budget_cex ? Number(selectedAnnonce.budget_cex) : montantRef)
+      // Le « membre concerné » de l'annonce devient le bénéficiaire, sauf choix déjà fait
+      if (selectedAnnonce?.member_id) {
+        setForm((f) => ({ ...f, beneficiaire_id: f.beneficiaire_id || selectedAnnonce.member_id }))
+      }
     }
   }
 
@@ -733,6 +749,7 @@ function CreateCexForm({ members, events, annonces, onSave, onClose }) {
         event_id:      form.source_type === 'event' ? (form.event_id || null) : null,
         annonce_id:    form.source_type === 'annonce' ? (form.annonce_id || null) : null,
         member_id:     form.destinataire === 'select' ? (form.member_id || null) : null,
+        beneficiaire_id: form.beneficiaire_id || null,
       })
       onClose()
     } catch (err) {
@@ -825,6 +842,33 @@ function CreateCexForm({ members, events, annonces, onSave, onClose }) {
       )}
 
       <div>
+        <label className="label">Bénéficiaire</label>
+        <div className="flex items-center gap-2">
+          <div className="flex-1">
+            <SearchSelect
+              options={members}
+              value={form.beneficiaire_id}
+              onChange={(e) => setForm((f) => ({
+                ...f,
+                beneficiaire_id: e.target.value,
+                member_id: f.member_id === e.target.value ? '' : f.member_id,
+              }))}
+              placeholder="Aucun — chercher un membre…"
+              displayKey="nom_complet"
+              valueKey="id"
+            />
+          </div>
+          {form.beneficiaire_id && (
+            <button type="button" className="text-xs text-gray-500 hover:text-red-600"
+              onClick={() => setForm((f) => ({ ...f, beneficiaire_id: '' }))}>
+              Retirer
+            </button>
+          )}
+        </div>
+        <p className="text-xs text-gray-400 mt-1">Le bénéficiaire ne cotise pas pour cet appel de fonds.</p>
+      </div>
+
+      <div>
         <label className="label">Destinataires *</label>
         <div className="flex gap-4 mt-1">
           {[['all','Tous les membres actifs'],['select','Membre spécifique']].map(([v, l]) => (
@@ -844,7 +888,7 @@ function CreateCexForm({ members, events, annonces, onSave, onClose }) {
         <div>
           <label className="label">Membre *</label>
           <SearchSelect
-            options={members}
+            options={members.filter((m) => m.id !== form.beneficiaire_id)}
             value={form.member_id}
             onChange={set('member_id')}
             placeholder="Chercher un membre…"
@@ -857,7 +901,7 @@ function CreateCexForm({ members, events, annonces, onSave, onClose }) {
 
       {form.destinataire === 'all' && (
         <p className="text-xs text-blue-600 bg-blue-50 rounded-lg px-3 py-2">
-          Un appel de fonds sera créé pour chaque membre actif.
+          Un appel de fonds sera créé pour chaque membre actif{form.beneficiaire_id ? ', sauf le bénéficiaire' : ''}.
         </p>
       )}
 
@@ -934,7 +978,7 @@ function PayCexForm({ item, onSave, onClose }) {
 }
 
 /* ── Event exceptional cotisation detail ───────────────────────────────── */
-function EventCexDetail({ cotisations, onPay, onClose, reload }) {
+function EventCexDetail({ cotisations, source, members = [], onPay, onClose, reload }) {
   const [payingMember, setPayingMember] = useState(null)
   const [search, setSearch] = useState('')
 
@@ -948,6 +992,8 @@ function EventCexDetail({ cotisations, onPay, onClose, reload }) {
 
   return (
     <div className="space-y-4">
+      {source && <BeneficiaireCex cotisations={cotisations} source={source} members={members} reload={reload} />}
+
       {/* Summary */}
       <div className="grid grid-cols-3 gap-3 text-sm bg-gray-50 rounded-lg p-3">
         <div>
@@ -1040,6 +1086,76 @@ function EventCexDetail({ cotisations, onPay, onClose, reload }) {
             onClose={() => setPayingMember(null)}
           />
         </Modal>
+      )}
+    </div>
+  )
+}
+
+/* ── Bénéficiaire d'un appel de fonds existant ──────────────────────────── */
+function BeneficiaireCex({ cotisations, source, members, reload }) {
+  const { user } = useAuth()
+  const canManage = ['admin', 'super_utilisateur', 'tresorier'].includes(user?.role)
+  const actuel = cotisations[0]?.beneficiaire_id ?? null
+  const [choix, setChoix] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  const enregistrer = async (beneficiaireId) => {
+    setSaving(true)
+    try {
+      const { data } = await api.put('/cotisations-exceptionnelles/beneficiaire', {
+        source_type: source.type, source_id: source.id, beneficiaire_id: beneficiaireId,
+      })
+      toast.success(beneficiaireId
+        ? `Bénéficiaire désigné${data.lignes_retirees ? ' — sa cotisation a été retirée' : ''}.`
+        : 'Bénéficiaire retiré.')
+      setChoix('')
+      reload()
+    } catch (err) {
+      toast.error(err.response?.data?.message ?? 'Erreur lors de la mise à jour du bénéficiaire.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (!actuel && !canManage) return null
+
+  return (
+    <div className="rounded-lg border border-indigo-100 bg-indigo-50/60 p-3 text-sm space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-indigo-900">
+          <span className="font-semibold">Bénéficiaire :</span>{' '}
+          {actuel ? cotisations[0].beneficiaire_nom : <span className="text-gray-500">aucun</span>}
+        </p>
+        {actuel && canManage && (
+          <button type="button" className="text-xs text-gray-500 hover:text-red-600 disabled:opacity-50"
+            disabled={saving} onClick={() => enregistrer(null)}>
+            Retirer le bénéficiaire
+          </button>
+        )}
+      </div>
+      {canManage && (
+        <div className="flex items-center gap-2">
+          <div className="flex-1">
+            <SearchSelect
+              options={members.filter((m) => m.id !== actuel)}
+              value={choix}
+              onChange={(e) => setChoix(e.target.value)}
+              placeholder={actuel ? 'Changer de bénéficiaire…' : 'Désigner un bénéficiaire…'}
+              displayKey="nom_complet"
+              valueKey="id"
+            />
+          </div>
+          <button type="button" className="btn-primary text-sm px-3 py-2 disabled:opacity-50"
+            disabled={!choix || saving} onClick={() => enregistrer(choix)}>
+            {saving ? '…' : 'Désigner'}
+          </button>
+        </div>
+      )}
+      {canManage && (
+        <p className="text-xs text-gray-500">
+          Sa ligne de cotisation est retirée de cet appel (impossible s'il a déjà versé quelque chose).
+          Retirer le bénéficiaire ne recrée pas sa ligne.
+        </p>
       )}
     </div>
   )

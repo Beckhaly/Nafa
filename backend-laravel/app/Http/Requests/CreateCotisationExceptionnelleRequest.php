@@ -14,6 +14,7 @@ class CreateCotisationExceptionnelleRequest extends FormRequest
             'member_id'     => 'nullable|integer|exists:members,id',
             'event_id'      => 'nullable|integer|exists:events,id',
             'annonce_id'    => 'nullable|integer|exists:annonces,id',
+            'beneficiaire_id' => 'nullable|integer|exists:members,id',
             'libelle'       => 'required|string|max:255',
             'montant_du'    => 'required|numeric|min:0.01',
             'date_echeance' => 'nullable|date',

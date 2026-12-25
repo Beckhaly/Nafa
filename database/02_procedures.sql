@@ -525,13 +525,15 @@ END$$
 -- =============================================================================
 -- sp_create_cotisation_exceptionnelle
 -- Crée un appel de fonds exceptionnel pour un ou tous les membres actifs.
--- p_member_id NULL => génère une ligne pour CHAQUE membre actif.
+-- p_member_id NULL => génère une ligne pour CHAQUE membre actif,
+-- sauf le bénéficiaire (p_beneficiaire_id) qui ne cotise pas pour lui-même.
 -- =============================================================================
 DROP PROCEDURE IF EXISTS sp_create_cotisation_exceptionnelle$$
 CREATE PROCEDURE sp_create_cotisation_exceptionnelle(
     IN  p_member_id    BIGINT UNSIGNED,
     IN  p_event_id     BIGINT UNSIGNED,
     IN  p_annonce_id   BIGINT UNSIGNED,
+    IN  p_beneficiaire_id BIGINT UNSIGNED,
     IN  p_libelle      VARCHAR(255),
     IN  p_montant_du   DECIMAL(15,2),
     IN  p_date_echeance DATE,
@@ -545,7 +547,9 @@ BEGIN
     DECLARE v_count     INT DEFAULT 0;
 
     DECLARE cur_members CURSOR FOR
-        SELECT id FROM members WHERE statut = 'actif';
+        SELECT id FROM members
+        WHERE statut = 'actif'
+          AND (p_beneficiaire_id IS NULL OR id <> p_beneficiaire_id);
     DECLARE CONTINUE HANDLER FOR NOT FOUND SET v_done = 1;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
@@ -561,15 +565,18 @@ BEGIN
     IF p_libelle IS NULL OR TRIM(p_libelle) = '' THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Le libellé est obligatoire';
     END IF;
+    IF p_member_id IS NOT NULL AND p_member_id = p_beneficiaire_id THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Le bénéficiaire ne peut pas cotiser pour son propre appel de fonds';
+    END IF;
 
     START TRANSACTION;
 
     IF p_member_id IS NOT NULL THEN
         -- Un seul membre ciblé
         INSERT INTO cotisations_exceptionnelles
-            (member_id, event_id, annonce_id, libelle, montant_du, date_echeance, created_by)
+            (member_id, event_id, annonce_id, beneficiaire_id, libelle, montant_du, date_echeance, created_by)
         VALUES
-            (p_member_id, p_event_id, p_annonce_id, p_libelle, p_montant_du, p_date_echeance, p_user_id);
+            (p_member_id, p_event_id, p_annonce_id, p_beneficiaire_id, p_libelle, p_montant_du, p_date_echeance, p_user_id);
         SET v_count = 1;
     ELSE
         -- Tous les membres actifs
@@ -579,9 +586,9 @@ BEGIN
             IF v_done THEN LEAVE loop_members; END IF;
 
             INSERT INTO cotisations_exceptionnelles
-                (member_id, event_id, annonce_id, libelle, montant_du, date_echeance, created_by)
+                (member_id, event_id, annonce_id, beneficiaire_id, libelle, montant_du, date_echeance, created_by)
             VALUES
-                (v_mid, p_event_id, p_annonce_id, p_libelle, p_montant_du, p_date_echeance, p_user_id);
+                (v_mid, p_event_id, p_annonce_id, p_beneficiaire_id, p_libelle, p_montant_du, p_date_echeance, p_user_id);
 
             SET v_count = v_count + 1;
         END LOOP;
@@ -592,7 +599,8 @@ BEGIN
     VALUES ('CREATION_COTISATION_EXCEPTIONNELLE', 'cotisations_exceptionnelles', NULL,
             p_montant_du * v_count, p_user_id,
             JSON_OBJECT('libelle', p_libelle, 'nb_membres', v_count,
-                        'event_id', p_event_id, 'annonce_id', p_annonce_id, 'echeance', p_date_echeance));
+                        'event_id', p_event_id, 'annonce_id', p_annonce_id, 'echeance', p_date_echeance,
+                        'beneficiaire_id', p_beneficiaire_id));
 
     COMMIT;
     SET o_nb_crees = v_count;

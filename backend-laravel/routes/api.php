@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\FinanceController;
+use App\Http\Controllers\ExerciceController;
 use App\Http\Controllers\LoanController;
 use App\Http\Controllers\EventController;
 use App\Http\Controllers\AnnonceController;
@@ -155,6 +156,10 @@ Route::middleware('auth:sanctum')->group(function () {
     // -------------------------------------------------------------------------
     Route::get('dashboard/kpi',                  [ReportController::class, 'kpi']);
     Route::get('exercices',                      [ReportController::class, 'exercices']);
+    Route::middleware('parametres')->group(function () {
+        Route::get ('exercices/{annee}/recapitulatif', [ExerciceController::class, 'recapitulatif']);
+        Route::post('exercices/{annee}/cloturer',      [ExerciceController::class, 'cloturer']);
+    });
     Route::get('rapports/pivot/{annee}',          [ReportController::class, 'pivot']);
     Route::get('rapports/recettes-depenses',      [ReportController::class, 'recettesDepenses']);
     Route::get('rapports/creances',              [ReportController::class, 'creances']);

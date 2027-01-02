@@ -43,6 +43,7 @@ class ReportController extends Controller
         return response()->json([
             'exercice_courant' => $courant,
             'exercices'        => $this->listeExercices($courant),
+            'clotures'         => DB::table('clotures_exercices')->pluck('cloture_le', 'exercice'),
         ]);
     }
 

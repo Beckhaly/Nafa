@@ -29,11 +29,12 @@ const TYPE_RECETTE_LABEL = {
    Page principale
 ═══════════════════════════════════════════════════════════════════════ */
 export default function FinancePage() {
-  const { settings } = useSettings()
+  const { settings, reload: reloadSettings } = useSettings()
   const { user } = useAuth()
   // Exercice affiché : l'exercice courant des paramètres tant qu'on n'en choisit pas un autre
   const [anneeChoisie, setAnnee]    = useState(null)
   const [exercices,  setExercices]  = useState([])
+  const [clotures,   setClotures]   = useState({})   // { 2026: '2027-01-03 10:12:00' }
   const annee = anneeChoisie ?? Number(settings?.exercice_courant ?? new Date().getFullYear())
   const [filtre,     setFiltre]     = useState('')       // '' | 'credit' | 'debit'
   const [solde,      setSolde]      = useState(null)
@@ -49,6 +50,9 @@ export default function FinancePage() {
   const devise = settings?.devise ?? 'FCFA'
   const reload = () => setRefreshKey((k) => k + 1)
   const canCancel = ['admin', 'super_utilisateur', 'tresorier'].includes(user?.role)
+  const exerciceCourant = Number(settings?.exercice_courant)
+  const canCloturer = ['admin', 'super_utilisateur'].includes(user?.role)
+    && annee === exerciceCourant && !clotures[annee]
 
   /* load caisse + mouvements */
   useEffect(() => {
@@ -64,7 +68,7 @@ export default function FinancePage() {
 
   /* exercices disponibles (recharge après un paiement : un nouvel exercice peut apparaître) */
   useEffect(() => {
-    api.get('/exercices').then((r) => setExercices(r.data.exercices))
+    api.get('/exercices').then((r) => { setExercices(r.data.exercices); setClotures(r.data.clotures ?? {}) })
   }, [refreshKey])
 
   /* load ref data once */
@@ -96,9 +100,17 @@ export default function FinancePage() {
         <div className="flex items-center gap-2">
           <select className="input w-36" value={annee} onChange={(e) => setAnnee(Number(e.target.value))}>
             {(exercices.includes(annee) ? exercices : [annee, ...exercices]).map((y) => (
-              <option key={y} value={y}>{y}{y === Number(settings?.exercice_courant) ? ' (courant)' : ''}</option>
+              <option key={y} value={y}>{y}{y === exerciceCourant ? ' (courant)' : clotures[y] ? ' (clôturé)' : ''}</option>
             ))}
           </select>
+          {clotures[annee] && (
+            <span className="badge bg-gray-100 text-gray-600">Clôturé le {dayjs(clotures[annee]).format('DD/MM/YYYY')}</span>
+          )}
+          {canCloturer && (
+            <button type="button" className="btn-secondary text-sm" onClick={() => setModal('cloture')}>
+              Clôturer {annee} et ouvrir {annee + 1}
+            </button>
+          )}
         </div>
       </div>
 
@@ -245,6 +257,21 @@ export default function FinancePage() {
       )}
 
       {/* Modals */}
+      {modal === 'cloture' && (
+        <Modal title={`Clôturer l'exercice ${annee}`} onClose={() => setModal(null)} size="lg">
+          <ClotureExercice
+            annee={annee} devise={devise}
+            onDone={() => {
+              setModal(null)
+              setAnnee(null)        // suit le nouvel exercice courant
+              reloadSettings()
+              reload()
+            }}
+            onClose={() => setModal(null)}
+          />
+        </Modal>
+      )}
+
       {modal === 'don' && (
         <Modal title="Enregistrer un don" onClose={() => setModal(null)}>
           <DonForm
@@ -519,5 +546,93 @@ function DepenseForm({ categories, events, devise, onSave, onClose }) {
         <button type="button" className="btn-secondary" onClick={onClose}>Annuler</button>
       </div>
     </form>
+  )
+}
+
+/* ── Clôture d'exercice : récapitulatif + confirmation ─────────────────── */
+function ClotureExercice({ annee, devise, onDone, onClose }) {
+  const [recap,   setRecap]   = useState(null)
+  const [saisie,  setSaisie]  = useState('')
+  const [saving,  setSaving]  = useState(false)
+
+  useEffect(() => {
+    api.get(`/exercices/${annee}/recapitulatif`)
+      .then((r) => setRecap(r.data))
+      .catch((err) => toast.error(err.response?.data?.message ?? 'Impossible de charger le récapitulatif.'))
+  }, [annee])
+
+  const cloturer = async () => {
+    setSaving(true)
+    try {
+      const { data } = await api.post(`/exercices/${annee}/cloturer`)
+      toast.success(`Exercice ${data.exercice_cloture} clôturé — exercice ${data.exercice_courant} ouvert.`)
+      onDone()
+    } catch (err) {
+      toast.error(err.response?.data?.message ?? 'Erreur lors de la clôture.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (!recap) return <Spinner />
+
+  const ligne = (label, montant, cls = '') => (
+    <div className={`flex justify-between gap-3 py-1.5 ${cls}`}>
+      <span>{label}</span>
+      <span className="tabular-nums">{fmt(montant)} {devise}</span>
+    </div>
+  )
+  const c = recap.cotisations
+
+  return (
+    <div className="space-y-4 text-sm">
+      <div className="rounded-lg border border-gray-100 divide-y divide-gray-100 px-3">
+        {ligne('Report des exercices précédents', recap.report_ouverture, 'text-gray-600')}
+        {recap.recettes.map((r) => (
+          <div key={r.type_recette} className="flex justify-between gap-3 py-1.5 text-green-700">
+            <span>+ {TYPE_RECETTE_LABEL[r.type_recette] ?? r.type_recette} <span className="text-gray-400">({r.nb})</span></span>
+            <span className="tabular-nums">{fmt(r.montant)} {devise}</span>
+          </div>
+        ))}
+        {ligne(`− Dépenses (${recap.nb_depenses})`, recap.total_depenses, 'text-red-600')}
+        {ligne(`Solde de caisse au 31/12/${annee}`, recap.solde_final, 'font-semibold text-gray-900')}
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="rounded-lg bg-gray-50 p-3">
+          <p className="text-xs text-gray-500">Cotisations mensuelles {annee}</p>
+          <p className="font-semibold">{c.taux_recouvrement ?? 0} % recouvrées</p>
+          <p className="text-xs text-gray-500">{fmt(c.paye)} / {fmt(c.du)} {devise} — reste dû : {fmt(c.impayes)} {devise}</p>
+        </div>
+        <div className="rounded-lg bg-gray-50 p-3">
+          <p className="text-xs text-gray-500">Cotisations exceptionnelles en attente</p>
+          <p className="font-semibold">{fmt(recap.cex_impayees.reste)} {devise}</p>
+          <p className="text-xs text-gray-500">{recap.cex_impayees.nb} ligne(s), toutes années</p>
+        </div>
+      </div>
+
+      <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-amber-800 space-y-1">
+        <p className="font-semibold">Après la clôture :</p>
+        <ul className="list-disc pl-5 space-y-0.5">
+          <li>l'exercice courant passe à {annee + 1} : tableau de bord, Finances et Cotisations s'ouvrent sur {annee + 1} ;</li>
+          <li>le solde de {fmt(recap.solde_final)} {devise} est reporté sur {annee + 1} ;</li>
+          <li>les chiffres ci-dessus sont figés dans l'historique des clôtures ;</li>
+          <li>les retards de cotisation {annee} restent encaissables et s'imputent sur {annee}.</li>
+        </ul>
+      </div>
+
+      <div>
+        <label className="label">Pour confirmer, saisissez l'année {annee}</label>
+        <input className="input" value={saisie} onChange={(e) => setSaisie(e.target.value)} inputMode="numeric" placeholder={String(annee)} />
+      </div>
+
+      <div className="flex gap-3">
+        <button type="button" className="btn-primary flex-1 disabled:opacity-50"
+          disabled={saisie.trim() !== String(annee) || saving} onClick={cloturer}>
+          {saving ? 'Clôture…' : `Clôturer ${annee} et ouvrir ${annee + 1}`}
+        </button>
+        <button type="button" className="btn-secondary" onClick={onClose}>Annuler</button>
+      </div>
+    </div>
   )
 }

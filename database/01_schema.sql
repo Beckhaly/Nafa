@@ -593,6 +593,23 @@ CREATE TABLE IF NOT EXISTS depenses (
 -- -----------------------------------------------------------------------------
 -- caisse  (solde courant par exercice)
 -- -----------------------------------------------------------------------------
+-- Clôtures d'exercice : chiffres figés au moment de la clôture (l'exercice courant passe
+-- alors à l'année suivante dans parametres).
+CREATE TABLE IF NOT EXISTS clotures_exercices (
+    exercice          YEAR            NOT NULL,
+    report_ouverture  DECIMAL(15,2)   NOT NULL DEFAULT 0.00 COMMENT 'Cumul des exercices antérieurs',
+    total_recettes    DECIMAL(15,2)   NOT NULL DEFAULT 0.00,
+    total_depenses    DECIMAL(15,2)   NOT NULL DEFAULT 0.00,
+    solde_final       DECIMAL(15,2)   NOT NULL,
+    taux_recouvrement DECIMAL(5,2)    NULL COMMENT 'Cotisations mensuelles de l''année',
+    impayes           DECIMAL(15,2)   NOT NULL DEFAULT 0.00 COMMENT 'Cotisations mensuelles de l''année restant dues',
+    cloture_par       BIGINT UNSIGNED NULL,
+    cloture_le        TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    PRIMARY KEY (exercice),
+    CONSTRAINT fk_clotures_user FOREIGN KEY (cloture_par) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS caisse (
     id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     exercice   YEAR            NOT NULL,

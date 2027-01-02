@@ -1032,7 +1032,8 @@ GROUP BY l.id, l.member_id, m.matricule, m.nom, m.prenom, m.alias,
 -- v_dashboard_kpi — indicateurs tableau de bord (exercice courant)
 CREATE OR REPLACE VIEW v_dashboard_kpi AS
 SELECT
-    (SELECT COALESCE(solde, 0) FROM caisse WHERE exercice = YEAR(CURDATE()))
+    -- Cumul de tous les exercices : chaque ligne de caisse = flux nets de l'année
+    (SELECT COALESCE(SUM(solde), 0) FROM caisse)
         AS solde_caisse,
 
     (SELECT ROUND(SUM(montant_paye) / NULLIF(SUM(montant_du),0) * 100, 2)

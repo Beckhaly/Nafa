@@ -929,8 +929,10 @@ BEGIN
 
     START TRANSACTION;
 
-    SELECT COALESCE(solde, 0) INTO v_solde_actuel
-    FROM caisse WHERE exercice = v_annee FOR UPDATE;
+    -- La caisse est tenue par exercice (flux nets de l'année), sans report à nouveau :
+    -- l'argent disponible est le cumul de tous les exercices.
+    SELECT COALESCE(SUM(solde), 0) INTO v_solde_actuel
+    FROM caisse FOR UPDATE;
 
     IF v_solde_actuel < p_montant THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Solde de caisse insuffisant';
@@ -943,7 +945,8 @@ BEGIN
     SET o_depense_id    = LAST_INSERT_ID();
     SET v_nouveau_solde = v_solde_actuel - p_montant;
 
-    UPDATE caisse SET solde = v_nouveau_solde WHERE exercice = v_annee;
+    INSERT INTO caisse (exercice, solde) VALUES (v_annee, -p_montant)
+    ON DUPLICATE KEY UPDATE solde = solde - p_montant;
 
     INSERT INTO caisse_mouvements
         (exercice, type, type_recette, categorie_id, montant, solde_apres, reference_id, libelle, created_by)

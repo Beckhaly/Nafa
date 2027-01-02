@@ -10,9 +10,38 @@ use Illuminate\Support\Facades\Log;
 
 class ReportController extends Controller
 {
-    public function kpi()
+    /**
+     * KPI du tableau de bord pour un exercice (par défaut l'exercice courant des paramètres).
+     * Le recouvrement porte sur le mois en cours pour l'année civile en cours, sur l'année
+     * entière pour un exercice passé.
+     */
+    public function kpi(Request $request)
     {
-        return response()->json(DB::table('v_dashboard_kpi')->first());
+        $annee = $this->exercice($request);
+        $kpi   = DB::table('v_dashboard_kpi')->first();
+
+        $enCours = $annee === (int) date('Y');
+        $contrib = DB::table('contributions')->where('annee', $annee)
+            ->when($enCours, fn ($q) => $q->where('mois', (int) date('n')))
+            ->selectRaw('SUM(montant_paye) AS paye, SUM(montant_du) AS du')
+            ->first();
+        $kpi->taux_recouvrement_mois = $contrib && $contrib->du > 0
+            ? round($contrib->paye / $contrib->du * 100, 2)
+            : null;
+        $kpi->recouvrement_periode = $enCours ? 'Mois en cours' : "Année {$annee}";
+        $kpi->exercice  = $annee;
+        $kpi->exercices = DB::table('caisse')->pluck('exercice')
+            ->push($annee, (int) date('Y'))
+            ->map(fn ($a) => (int) $a)->unique()->sortDesc()->values();
+
+        return response()->json($kpi);
+    }
+
+    private function exercice(Request $request): int
+    {
+        return (int) ($request->query('annee')
+            ?? DB::table('parametres')->where('id', 1)->value('exercice_courant')
+            ?? date('Y'));
     }
 
     public function pivot(int $annee)
@@ -22,9 +51,26 @@ class ReportController extends Controller
         return response()->json($rows);
     }
 
-    public function recettesDepenses()
+    public function recettesDepenses(Request $request)
     {
-        return response()->json(DB::table('v_recettes_vs_depenses')->get());
+        $annee = $this->exercice($request);
+
+        // Paiements annulés exclus
+        $recettes = DB::table('caisse_mouvements')
+            ->where('type', 'credit')->where('annule', 0)->where('exercice', $annee)
+            ->selectRaw('MONTH(created_at) AS m, SUM(montant) AS total')
+            ->groupByRaw('MONTH(created_at)')->pluck('total', 'm');
+        $depenses = DB::table('depenses')
+            ->whereYear('date_depense', $annee)
+            ->selectRaw('MONTH(date_depense) AS m, SUM(montant) AS total')
+            ->groupByRaw('MONTH(date_depense)')->pluck('total', 'm');
+
+        return response()->json(collect(range(1, 12))->map(fn ($m) => [
+            'annee'    => $annee,
+            'mois'     => $m,
+            'recettes' => (float) ($recettes[$m] ?? 0),
+            'depenses' => (float) ($depenses[$m] ?? 0),
+        ]));
     }
 
     public function creances()

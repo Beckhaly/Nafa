@@ -32,7 +32,7 @@ class MemberPortalController extends Controller
             ->where('members.id', $mid)
             ->first();
 
-        $solde = DB::table('caisse')->where('exercice', $annee)->value('solde') ?? 0;
+        $solde = DB::table('caisse')->sum('solde'); // cumul de tous les exercices
 
         $cotisations = DB::table('contributions')
             ->where('member_id', $mid)

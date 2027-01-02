@@ -4,6 +4,7 @@ import {
   PieChart, Pie, Cell,
 } from 'recharts'
 import api from '../api/client'
+import { useSettings } from '../context/SettingsContext'
 import KpiCard from '../components/KpiCard'
 import Spinner from '../components/Spinner'
 
@@ -40,6 +41,10 @@ function PieLegend({ data }) {
 }
 
 export default function Dashboard() {
+  const { settings } = useSettings()
+  // Exercice affiché : l'exercice courant des paramètres, sinon l'année civile
+  const [annee,    setAnnee]    = useState(null)
+  const exercice = annee ?? Number(settings?.exercice_courant ?? new Date().getFullYear())
   const [kpi,      setKpi]      = useState(null)
   const [chart,    setChart]    = useState([])
   const [pie,      setPie]      = useState([])
@@ -48,12 +53,11 @@ export default function Dashboard() {
 
   const load = useCallback(async () => {
     try {
-      const year = new Date().getFullYear()
       const [kpiRes, chartRes, mouvRes, depCatRes] = await Promise.all([
-        api.get('/dashboard/kpi'),
-        api.get('/rapports/recettes-depenses'),
-        api.get(`/caisse/${year}/mouvements`, { params: { type: 'credit' } }),
-        api.get(`/rapports/depenses-categorie/${year}`),
+        api.get('/dashboard/kpi', { params: { annee: exercice } }),
+        api.get('/rapports/recettes-depenses', { params: { annee: exercice } }),
+        api.get(`/caisse/${exercice}/mouvements`, { params: { type: 'credit' } }),
+        api.get(`/rapports/depenses-categorie/${exercice}`),
       ])
 
       setKpi(kpiRes.data)
@@ -65,7 +69,7 @@ export default function Dashboard() {
       })))
 
       const byType = {}
-      mouvRes.data.forEach((m) => {
+      mouvRes.data.filter((m) => !Number(m.annule)).forEach((m) => {
         const k = m.type_recette ?? 'autre'
         byType[k] = (byType[k] ?? 0) + Number(m.montant)
       })
@@ -79,7 +83,7 @@ export default function Dashboard() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [exercice])
 
   useEffect(() => {
     load()
@@ -91,7 +95,15 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-6">
-      <h2 className="text-xl sm:text-2xl font-bold text-gray-900">Tableau de bord</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-xl sm:text-2xl font-bold text-gray-900">Tableau de bord</h2>
+        <label className="flex items-center gap-2 text-sm text-gray-500">
+          Exercice
+          <select className="input w-24" value={exercice} onChange={(e) => setAnnee(Number(e.target.value))}>
+            {(kpi?.exercices ?? [exercice]).map((y) => <option key={y} value={y}>{y}</option>)}
+          </select>
+        </label>
+      </div>
 
       {/* KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -103,7 +115,7 @@ export default function Dashboard() {
         <KpiCard
           label="Recouvrement"
           value={`${kpi?.taux_recouvrement_mois ?? 0} %`}
-          sub="Mois en cours"
+          sub={kpi?.recouvrement_periode ?? 'Mois en cours'}
           icon="📈" color="green"
         />
         <KpiCard
@@ -122,7 +134,7 @@ export default function Dashboard() {
 
       {/* Dépenses par catégorie */}
       <div className="card">
-        <h3 className="text-sm sm:text-base font-semibold text-gray-800 mb-3">Répartition dépenses</h3>
+        <h3 className="text-sm sm:text-base font-semibold text-gray-800 mb-3">Répartition dépenses {exercice}</h3>
         {!depenses || depenses.length === 0 ? (
           <p className="text-sm text-gray-400 text-center py-6">Aucune dépense</p>
         ) : (
@@ -145,7 +157,7 @@ export default function Dashboard() {
 
         {/* Bar chart */}
         <div className="card lg:col-span-2">
-          <h3 className="text-sm sm:text-base font-semibold text-gray-800 mb-4">Recettes vs Dépenses</h3>
+          <h3 className="text-sm sm:text-base font-semibold text-gray-800 mb-4">Recettes vs Dépenses {exercice}</h3>
           <ResponsiveContainer width="100%" height={220}>
             <BarChart data={chart} margin={{ top: 0, right: 8, left: -16, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
@@ -164,7 +176,7 @@ export default function Dashboard() {
 
         {/* Pie chart */}
         <div className="card">
-          <h3 className="text-sm sm:text-base font-semibold text-gray-800 mb-2">Répartition recettes</h3>
+          <h3 className="text-sm sm:text-base font-semibold text-gray-800 mb-2">Répartition recettes {exercice}</h3>
           {pie.length === 0 ? (
             <p className="text-sm text-gray-400 text-center py-12">Aucune donnée</p>
           ) : (

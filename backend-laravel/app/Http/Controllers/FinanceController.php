@@ -245,11 +245,11 @@ class FinanceController extends Controller
 
     public function caisse(int $exercice)
     {
-        $caisse = DB::table('caisse')->where('exercice', $exercice)->first();
-
+        // Chaque ligne de caisse = flux nets de l'exercice ; le solde en fin d'exercice
+        // reporte donc les exercices antérieurs.
         return response()->json([
             'exercice' => $exercice,
-            'solde'    => $caisse ? (float) $caisse->solde : 0.0,
+            'solde'    => (float) DB::table('caisse')->where('exercice', '<=', $exercice)->sum('solde'),
         ]);
     }
 
@@ -272,9 +272,9 @@ class FinanceController extends Controller
         // solde_apres stocké = photo prise à l'insertion : il n'intègre pas les annulations
         // ultérieures. On le recalcule en cumulant les seuls mouvements non annulés, sur
         // tout l'exercice (avant le filtre par type), en partant du solde d'ouverture
-        // implicite pour que le dernier solde corresponde à celui de la caisse.
+        // (report des exercices antérieurs) pour finir sur le solde cumulé de la caisse.
         $net = fn ($m) => $m->annule ? 0.0 : ($m->type === 'credit' ? (float) $m->montant : -(float) $m->montant);
-        $soldeCaisse = (float) (DB::table('caisse')->where('exercice', $exercice)->value('solde') ?? 0);
+        $soldeCaisse = (float) DB::table('caisse')->where('exercice', '<=', $exercice)->sum('solde');
         $solde = $soldeCaisse - $mouvements->sum($net);
 
         foreach ($mouvements as $m) {

@@ -30,11 +30,28 @@ class ReportController extends Controller
             : null;
         $kpi->recouvrement_periode = $enCours ? 'Mois en cours' : "Année {$annee}";
         $kpi->exercice  = $annee;
-        $kpi->exercices = DB::table('caisse')->pluck('exercice')
-            ->push($annee, (int) date('Y'))
-            ->map(fn ($a) => (int) $a)->unique()->sortDesc()->values();
+        $kpi->exercices = $this->listeExercices($annee);
 
         return response()->json($kpi);
+    }
+
+    /** Exercice courant (paramètres) et exercices disponibles, pour les sélecteurs d'année. */
+    public function exercices()
+    {
+        $courant = (int) (DB::table('parametres')->where('id', 1)->value('exercice_courant') ?? date('Y'));
+
+        return response()->json([
+            'exercice_courant' => $courant,
+            'exercices'        => $this->listeExercices($courant),
+        ]);
+    }
+
+    /** Exercices ayant une caisse, plus l'exercice demandé et l'année civile, du plus récent au plus ancien. */
+    private function listeExercices(int $annee)
+    {
+        return DB::table('caisse')->pluck('exercice')
+            ->push($annee, (int) date('Y'))
+            ->map(fn ($a) => (int) $a)->unique()->sortDesc()->values();
     }
 
     private function exercice(Request $request): int

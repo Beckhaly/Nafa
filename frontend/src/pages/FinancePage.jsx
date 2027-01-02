@@ -31,7 +31,10 @@ const TYPE_RECETTE_LABEL = {
 export default function FinancePage() {
   const { settings } = useSettings()
   const { user } = useAuth()
-  const [annee,      setAnnee]      = useState(new Date().getFullYear())
+  // Exercice affiché : l'exercice courant des paramètres tant qu'on n'en choisit pas un autre
+  const [anneeChoisie, setAnnee]    = useState(null)
+  const [exercices,  setExercices]  = useState([])
+  const annee = anneeChoisie ?? Number(settings?.exercice_courant ?? new Date().getFullYear())
   const [filtre,     setFiltre]     = useState('')       // '' | 'credit' | 'debit'
   const [solde,      setSolde]      = useState(null)
   const [mouvements, setMouvements] = useState([])
@@ -58,6 +61,11 @@ export default function FinancePage() {
       .then(([s, m]) => { setSolde(s.data); setMouvements(m.data) })
       .finally(() => setLoading(false))
   }, [annee, filtre, refreshKey])
+
+  /* exercices disponibles (recharge après un paiement : un nouvel exercice peut apparaître) */
+  useEffect(() => {
+    api.get('/exercices').then((r) => setExercices(r.data.exercices))
+  }, [refreshKey])
 
   /* load ref data once */
   useEffect(() => {
@@ -86,8 +94,10 @@ export default function FinancePage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="page-title">Finances</h2>
         <div className="flex items-center gap-2">
-          <select className="input w-24" value={annee} onChange={(e) => setAnnee(Number(e.target.value))}>
-            {[2023, 2024, 2025, 2026, 2027].map((y) => <option key={y} value={y}>{y}</option>)}
+          <select className="input w-36" value={annee} onChange={(e) => setAnnee(Number(e.target.value))}>
+            {(exercices.includes(annee) ? exercices : [annee, ...exercices]).map((y) => (
+              <option key={y} value={y}>{y}{y === Number(settings?.exercice_courant) ? ' (courant)' : ''}</option>
+            ))}
           </select>
         </div>
       </div>
@@ -99,10 +109,13 @@ export default function FinancePage() {
             <span className="text-blue-600 text-lg">💰</span>
           </div>
           <div>
-            <p className="text-xs text-gray-400">Solde de caisse</p>
+            <p className="text-xs text-gray-400">Solde de caisse fin {annee}</p>
             <p className="text-xl font-bold text-gray-900 tabular-nums">
               {solde ? fmt(solde.solde) : '—'} <span className="text-xs font-normal text-gray-400">{devise}</span>
             </p>
+            {solde?.report ? (
+              <p className="text-xs text-gray-400">dont report des exercices précédents : {fmt(solde.report)} {devise}</p>
+            ) : null}
           </div>
         </div>
         <div className="card flex items-center gap-4">

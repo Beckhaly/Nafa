@@ -154,6 +154,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // Rapports & Dashboard
     // -------------------------------------------------------------------------
     Route::get('dashboard/kpi',                  [ReportController::class, 'kpi']);
+    Route::get('exercices',                      [ReportController::class, 'exercices']);
     Route::get('rapports/pivot/{annee}',          [ReportController::class, 'pivot']);
     Route::get('rapports/recettes-depenses',      [ReportController::class, 'recettesDepenses']);
     Route::get('rapports/creances',              [ReportController::class, 'creances']);

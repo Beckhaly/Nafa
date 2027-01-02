@@ -99,8 +99,10 @@ export default function Dashboard() {
         <h2 className="text-xl sm:text-2xl font-bold text-gray-900">Tableau de bord</h2>
         <label className="flex items-center gap-2 text-sm text-gray-500">
           Exercice
-          <select className="input w-24" value={exercice} onChange={(e) => setAnnee(Number(e.target.value))}>
-            {(kpi?.exercices ?? [exercice]).map((y) => <option key={y} value={y}>{y}</option>)}
+          <select className="input w-36" value={exercice} onChange={(e) => setAnnee(Number(e.target.value))}>
+            {(kpi?.exercices ?? [exercice]).map((y) => (
+              <option key={y} value={y}>{y}{y === Number(settings?.exercice_courant) ? ' (courant)' : ''}</option>
+            ))}
           </select>
         </label>
       </div>

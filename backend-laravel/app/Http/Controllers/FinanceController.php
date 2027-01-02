@@ -249,6 +249,7 @@ class FinanceController extends Controller
         // reporte donc les exercices antérieurs.
         return response()->json([
             'exercice' => $exercice,
+            'report'   => (float) DB::table('caisse')->where('exercice', '<', $exercice)->sum('solde'),
             'solde'    => (float) DB::table('caisse')->where('exercice', '<=', $exercice)->sum('solde'),
         ]);
     }
